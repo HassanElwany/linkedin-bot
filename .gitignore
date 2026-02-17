@@ -1,0 +1,13 @@
+# Secrets (NEVER share these)
+.env
+
+# Python compilation files
+__pycache__/
+*.pyc
+
+# Virtual Environment (Too big, we install it fresh)
+venv/
+.venv/
+
+# Scraper Screenshots
+*.png

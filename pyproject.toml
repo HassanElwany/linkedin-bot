@@ -37,6 +37,9 @@ include = ["app*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# The pytest script does not put the project root on sys.path. This lets
+# `pytest` import `app` after `pip install -r requirements-dev.txt`.
+pythonpath = ["."]
 filterwarnings = [
     # Starlette 1.10 warns that TestClient should move to httpx2. The suite still runs on httpx.
     "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",

@@ -1,13 +1,32 @@
-# Secrets (NEVER share these)
+# Secrets
 .env
+.env.*
+!.env.example
 
-# Python compilation files
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.coverage.*
 
-# Virtual Environment (Too big, we install it fresh)
+# Virtual environments
 venv/
 .venv/
 
-# Scraper Screenshots
+# Scraper debug screenshots
 *.png
+
+# Logs
+*.log
+
+# Editors
+.idea/
+.vscode/

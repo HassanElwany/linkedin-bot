@@ -1,87 +1,164 @@
-Project: LinkedIn Job Hunter Bot
-Short Description: An asynchronous Telegram bot that scrapes fresh LinkedIn job postings based on user preferences, built with FastAPI and Playwright.
+# LinkedIn Job Hunter Bot
 
-1. The Problem
-Checking LinkedIn every day for specific roles is tedious. I wanted a way to get the latest jobs delivered directly to my chat app (Telegram) without logging into a browser. I also wanted to solidify my understanding of Python Microservices and Asynchronous Programming.
+[![Tests](https://github.com/HassanElwany/linkedin-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/HassanElwany/linkedin-bot/actions/workflows/tests.yml)
 
-2. How It Works (Architecture)
-The project is split into two independent services (Microservices pattern):
+Async Telegram bot that asks for a job title and a country, reads LinkedIn's public job search for posts from the past week, and sends the matches to the chat.
 
-The Brain (API): A FastAPI backend that accepts search requests, launches a headless browser (Playwright), and scrapes data from LinkedIn.
+Two Python processes do the work. A [FastAPI](https://fastapi.tiangolo.com/) service opens the search in headless Chromium with [Playwright](https://playwright.dev/python/). A [python-telegram-bot](https://python-telegram-bot.org/) process runs the conversation and calls that API over HTTP. Each search lives only for that request.
 
-The Interface (Bot): A Telegram bot that handles the user conversation and "talks" to the API to fetch results.
+Built by [Hassan Elwany](https://github.com/HassanElwany), a Python automation and API developer in Riyadh.
 
-3. Tech Stack
-Language: Python 3.10+
+## Features
 
-Backend Framework: FastAPI (chosen for async capabilities)
+- Telegram conversation: `/start`, then a job title, then a country. `/cancel` stops the conversation, and `/start` begins it again.
+- Every search uses LinkedIn's past-week filter (`f_TPR=r604800`), so the results page is limited to posts from the last seven days.
+- Location check: a card is kept when the country you typed appears in that card's location text. A search for Saudi Arabia drops a card located in Qatar.
+- The results page is scrolled before it is read, so cards LinkedIn loads while the page moves are included.
+- At most 25 cards are read. The bot sends them in messages of up to 10 jobs, then offers a button that sends `/start`.
+- When LinkedIn redirects to a login or auth wall, the scrape stops and the search comes back empty.
+- The bot token, API address, request timeout, log level, and headless mode come from environment variables.
 
-Scraping: Playwright (headless Chromium browser)
+## How a search runs
 
-Interface: python-telegram-bot
+1. You send `/start` and reply with a job title and a country.
+2. The bot calls `GET /search?job=...&country=...`.
+3. The API opens `https://www.linkedin.com/jobs/search` in Chromium with your keywords, your location, and the past-week filter.
+4. It scrolls the page, reads up to 25 cards (title, company, location, posted date, and link), and drops cards that fail the location check.
+5. The bot formats the remaining jobs as Telegram Markdown and sends them.
 
-HTTP Client: httpx (Async requests)
+The location check compares text. It lowercases both strings and collapses whitespace, then looks for the country inside the location line. Type the country the way LinkedIn writes it: `Saudi Arabia` matches `Riyadh, Saudi Arabia`. `USA` matches a location only when that location contains `USA`. `Remote` keeps cards whose location text contains `remote`.
 
-Deployment: Linux Systemd Services (running on Fedora Server)
+## Quick start
 
-4. Key Features
-Real-time Scraping: Fetches live data, not cached.
+Requirements: Python 3.10 or newer, and a Telegram account.
 
-Strict Filtering: Validates job location to ensure "Saudi Arabia" searches don't return jobs from "Qatar" (a common LinkedIn search issue).
+1. Open [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token it gives you.
+2. Clone the repo and install it:
 
-Freshness Guarantee: Automatically applies LinkedIn's "Past Week" filter to ignore old listings.
-
-Anti-Blocking: Uses browser context rotation and headers to mimic human behavior and avoid immediate IP bans.
-
-User Experience: Pagination logic to deliver 25 jobs in clean, readable chunks.
-
-5. Challenges & Solutions (The "Engineering" Part)
-During development, I encountered several "real world" hurdles:
-
-Challenge 1: The "Lazy Load" Issue
-
-Problem: LinkedIn only loads the first 8-10 jobs initially. My scraper was missing the rest.
-
-Solution: I implemented a scrolling logic in Playwright that mimics a mouse wheel to trigger the JavaScript lazy-loader before extracting data.
-
-Challenge 2: Location Mismatches
-
-Problem: Searching for "Tea Boy" in "Saudi Arabia" returned jobs in neighboring countries like Qatar.
-
-Solution: I added a Python-side validation layer. The scraper now checks if the user's requested country string exists inside the job's location text. If not, the job is discarded.
-
-Challenge 3: Blocking the Event Loop
-
-Problem: Initially, the bot would freeze for everyone while one person was searching.
-
-Solution: I rebuilt the scraping engine using asyncio and httpx. Now, the bot can handle new messages while the heavy scraping task runs in the background.
-
-6. Installation & Setup
-Prerequisites: Python 3.9+, Telegram Bot Token.
-
-Bash
-# 1. Clone the repo
+```bash
 git clone https://github.com/HassanElwany/linkedin-bot.git
 cd linkedin-bot
-
-# 2. Create Virtual Env
-python3 -m venv venv
-source venv/bin/activate
-
-# 3. Install Dependencies
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-playwright install chromium
+python -m playwright install chromium
+```
 
-# 4. Setup Secrets
-# Create a .env file and add:
-# TELEGRAM_BOT_TOKEN=your_token_here
+On Windows, activate the virtualenv with `.venv\Scripts\activate`.
 
-# 5. Run the Services 
-uvicorn app.main:app --reload  # Terminal 1 (API)
-python -m app.bot              # Terminal 2 (Bot)
-7. Future Improvements
-Database Integration: Save user preferences (e.g., "Software Engineer" + "Egypt") in PostgreSQL so users don't have to type them every time.
+3. Create a local env file and set the token:
 
-Daily Alerts: A background cron job that runs every morning and proactively sends new jobs to subscribed users.
+```bash
+cp .env.example .env
+```
 
-Dockerization: Containerize the application for easier deployment on cloud platforms like AWS or DigitalOcean.
+```bash
+TELEGRAM_BOT_TOKEN=123456:replace-me
+```
+
+`.env` stays on your machine. It is listed in `.gitignore`.
+
+4. Start the API and the bot in two terminals, with the virtualenv active in both:
+
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+```bash
+python -m app.bot
+```
+
+5. Open the bot in Telegram and send `/start`.
+
+A search launches Chromium and often takes 10–20 seconds. You can call the API on its own:
+
+```bash
+curl -sS --get "http://127.0.0.1:8000/search" \
+  --data-urlencode "job=Python Developer" \
+  --data-urlencode "country=Saudi Arabia"
+```
+
+If LinkedIn shows a login wall, that call returns an empty `data` list.
+
+## Configuration
+
+Values are read from the environment and from a `.env` file in the project root. Copy `.env.example` to start.
+
+| Variable | Default | Used by | Purpose |
+| --- | --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | empty | Bot | Token from BotFather. The bot refuses to start without it. |
+| `API_BASE_URL` | `http://127.0.0.1:8000` | Bot | Search API the bot calls. |
+| `API_TIMEOUT_SECONDS` | `60` | Bot | How long the bot waits for one search. |
+| `LOG_LEVEL` | `INFO` | API and bot | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. |
+| `HEADLESS` | `true` | API | Set to `false` to show the Chromium window on your machine. |
+
+Only the bot process reads `TELEGRAM_BOT_TOKEN`. Job titles and country names are limited to 200 characters.
+
+`GET /` returns a short status payload:
+
+```json
+{"status": "online", "message": "Job search API is ready"}
+```
+
+`GET /search` requires `job` and `country`. A completed search looks like this:
+
+```json
+{
+  "status": "success",
+  "count": 1,
+  "data": [
+    {
+      "title": "Python Developer",
+      "company": "Example Co",
+      "location": "Riyadh, Saudi Arabia",
+      "date": "2026-11-01",
+      "link": "https://www.linkedin.com/jobs/view/..."
+    }
+  ]
+}
+```
+
+`date` is the `datetime` attribute LinkedIn puts on the card, or `Recently` when that attribute is missing. An empty result adds a `message`. A missing query parameter is HTTP 422. A blank or oversized query is HTTP 400. A browser or network failure is HTTP 502, with a short message in place of the underlying exception text.
+
+## Project structure
+
+```
+app/
+  bot.py          Telegram conversation
+  config.py       Environment settings
+  formatting.py   Telegram Markdown for job messages
+  main.py         FastAPI app: GET / and GET /search
+  parsing.py      Search URL, location check, and card text cleanup
+  scraper.py      Playwright scrape of LinkedIn's public job search
+tests/            Offline pytest suite
+```
+
+`parsing.py` and `formatting.py` are pure Python. The scraper and the bot are the only places that talk to the network.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The suite covers URL building, the location check, card cleanup, message formatting, settings, and the API with the scraper replaced by a fake. Pytest stays offline.
+
+## Troubleshooting
+
+- The bot says it cannot reach the search API. Start `uvicorn` and point `API_BASE_URL` at that process. The bot waits `API_TIMEOUT_SECONDS` (60 by default) for a reply.
+- The search comes back with no jobs. LinkedIn may have shown a login page, or the country text may not appear in the location lines. On a login wall the API writes `debug_blocked.png`. When the job-card markup never appears it writes `debug_timeout.png`. Both files are gitignored.
+- Chromium fails to launch. Run `python -m playwright install chromium` inside the same virtualenv.
+- The bot stops immediately and names `TELEGRAM_BOT_TOKEN`. Copy `.env.example` to `.env` and set the token from BotFather.
+
+## Responsible use
+
+Use this for a personal search you start yourself from Telegram, and keep the number of searches small. LinkedIn's terms of use restrict automated collection of its pages. The scraper stops when LinkedIn redirects to a login wall; leave it stopped rather than retrying in a loop. Do not use the project to bypass access controls, collect listings in bulk, or republish what it returns. You are responsible for following LinkedIn's terms and the laws that apply where you run it.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and how configuration changes should be made.
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright 2026 Hassan Elwany.
